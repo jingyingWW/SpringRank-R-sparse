@@ -40,22 +40,26 @@ A flow matrix `flows` with `flows[i, j]` = number of moves from employer `i` (ro
 fit <- springrank_moves(flows, alpha = 1)   # destination ranks above origin
 as.data.frame(fit)                          # rank, hires and departures per employer
 
-# Is there a hierarchy, and how strong?
+# Is there a hierarchy? Energy test: compared with networks with random move directions
 tst <- sr_test(fit, n_null = 1000, seed = 1)
-tst$up_share              # share of moves to a higher-ranked employer
-mean(tst$up_share_null)   # the same share if move directions were random
 tst$p_value
+c(observed = tst$energy_per_edge, random = mean(tst$energy_null_per_edge))
 
-# How well does the ranking predict the direction of moves?
-# Average probability given to the direction each move took (0.5 = no information)
-ij  <- which(flows > 0 & row(flows) != col(flows), arr.ind = TRUE)
-p   <- sr_predict(fit, colnames(flows)[ij[, 2]], rownames(flows)[ij[, 1]])
-sum(flows[ij] * p) / sum(flows[ij])
+# How well does the ranking fit? beta_L, sigma_a and sigma_L
+b <- sr_beta(fit)
+as.numeric(b)                # beta_L
+attr(b, "sigma_a")           # sigma_a
+attr(b, "loglik_per_edge")   # sigma_L per move
 ```
 
-Compare the share of upward moves with its random baseline, not with 50%: the baseline can be well above 50%, because the ranking is fitted to the same moves (most so when pairs of employers have few moves each). With large data the p-value is almost always at its minimum; the gap between the two shares is the finding. Validate the ranking against an outside measure (e.g. correlation with mean wages) and check robustness to `alpha`. Ranks of employers with few moves are less reliable; they are pulled towards 0.
+These are the quantities of De Bacco, Larremore & Moore (2018):
 
-`sr_beta()` also returns σ_a (Eq. 12 in the paper) as an attribute. It measures how well the predicted split of each pair's moves between the two directions matches the observed split. When many pairs have moves in both directions it is high even without any hierarchy, so it is not a good measure of how well directions are predicted; use the average probability above.
+- **Energy test.** The SpringRank energy measures how far the moves are from a perfect hierarchy, so lower is better. The test compares it with networks in which each move's direction is random, keeping the number of moves between each pair of employers. A small p-value means the hierarchy is not due to chance; with large data it is almost always at its minimum, 1 / (`n_null` + 1).
+- **β_L (inverse temperature).** A move between two employers whose ranks differ by Δ goes to the higher-ranked one with probability 1 / (1 + e^(−2β_L Δ)). Larger β_L means moves follow the ranks more strictly. It is identical to the Python package's `get_beta()`.
+- **σ_a (Eq. 12).** How well the predicted split of each pair's moves between the two directions matches the observed split: 1 − σ_a is the share of all moves by which they differ. A pair with as many moves in each direction, predicted 50/50, counts as a perfect match, so σ_a is high when many pairs exchange moves in both directions.
+- **σ_L (Eq. 13), per move.** The mean log probability the ranking gives to the observed direction of a move; exp(σ_L) is the geometric mean of that probability. With no information it is log(0.5) = −0.693.
+
+Ranks of employers with few moves are less reliable; they are pulled towards 0. Check robustness to `alpha`.
 
 Moves can also be given as vectors, one row per move or aggregated with counts `n`:
 
