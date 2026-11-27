@@ -28,7 +28,14 @@ Either way the only dependency is `Matrix`, which ships with R. `igraph` is opti
 
 ## Getting started
 
-[`examples/springrank_example.R`](examples/springrank_example.R) is a complete worked example on simulated register-style data: from a person-year employment panel to job-to-job moves, fitting, reading the ranking table, steepness, violations, the significance test, bootstrap standard errors, robustness to `alpha`, and saving results. Each step explains how to read the output. It runs in a few seconds.
+[`examples/springrank_example.R`](examples/springrank_example.R) is the empirical workflow on a simulated employer-to-employer flow matrix. It covers the results you would report:
+
+- **Is there a hierarchy, and how strong?** The share of moves going to a higher-ranked employer, compared with the share expected if move directions were random, with the significance test's p-value. The random baseline is well above 50%, because the ranking is fitted to the same moves.
+- **How well does the ranking predict moves?** Prediction accuracy (σ_a).
+- **Does the ranking mean anything?** Its correlation with an outside measure such as wages.
+- **Where do moves go up?** The share of upward moves by the origin employer's position.
+
+[`examples/springrank_reference.R`](examples/springrank_reference.R) covers the technical details: β and probabilities for pairs of employers, rescaled ranks, bootstrap standard errors, the choice of `alpha`, the direction convention, and Python-compatible results. Both run in a few seconds.
 
 The short version:
 
@@ -64,9 +71,9 @@ General networks: `springrank(A, alpha)` takes an adjacency matrix where `A[i, j
 | `sr_predict()` | Probability that an edge between two nodes points one way | `predict()` |
 | `sr_rescale()` | Ranks rescaled so 1 unit = a chosen win probability | `get_rescaled_ranks()` |
 | `springrank_edgelist()` | Ranks from an edge list (`from` above `to`), any id type | added |
-| `springrank_moves()` | Ranks from origin–destination moves, with explicit direction convention | added |
+| `springrank_moves()` | Ranks from moves, given as origin/destination vectors or as a flow matrix (rows = origin, columns = destination), with explicit direction convention | added |
 | `sr_violations()` | Edge weight against the ranking | added |
-| `sr_energy()`, `sr_test()` | SpringRank energy; permutation test for hierarchy (in the paper, not in the Python package) | added |
+| `sr_energy()`, `sr_test()` | SpringRank energy; permutation test for hierarchy (in the paper, not in the Python package), with the share of moves going up and its random-direction baseline | added |
 | `sr_bootstrap()` | Poisson-bootstrap standard errors per node (new; not in the paper) | added |
 | `sr_generate()` | Simulate from the SpringRank generative model (in the paper; small N) | added |
 

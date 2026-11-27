@@ -1,180 +1,144 @@
 # =============================================================================
-# SpringRank for employer-to-employer moves: a worked example
+# SpringRank for employer-to-employer moves: the empirical workflow
 # =============================================================================
 #
-# What this script shows, step by step:
-#   1. Load the functions (no package installation needed)
-#   2. Turn a person-year employment panel into job-to-job moves
-#   3. Fit SpringRank
-#   4. Read the ranking table
-#   5. How steep is the hierarchy? (beta, predictions, rescaled ranks)
-#   6. How many moves go "down"? (violations)
-#   7. Is there a hierarchy at all? (significance test)
-#   8. How precise is each employer's rank? (bootstrap standard errors)
-#   9. Robustness to the regularisation alpha
-#  10. Save the results
+#   1. Load the functions
+#   2. The data: a flow matrix of moves between employers
+#   3. Rank the employers
+#   4. The ranking table
+#   5. Is there a hierarchy, and how strong is it?   -> share of moves going up
+#   6. How well does the ranking predict moves?       -> prediction accuracy
+#   7. Does the ranking mean anything?                -> compare with wages
+#   8. Where in the hierarchy do moves go up?
+#   9. Save the results
 #
-# The data below are SIMULATED, with a known "true" employer quality, so you
-# can see that the method recovers it. To use your own data, replace step 2's
-# input with your own panel (one row per person and year, with the person's
-# main employer that year) and delete the lines marked [simulation only].
+# The data are SIMULATED, with a known employer "quality", so you can see that
+# the method recovers it. For your own data, replace the part marked
+# [simulation only] with your flow matrix.
 #
-# Runs in well under a minute. Requires only the Matrix package (ships with R).
+# Technical details (beta, probabilities for pairs of employers, standard
+# errors, the choice of alpha) are in springrank_reference.R.
+# Runs in a few seconds and needs only the Matrix package (ships with R).
 # =============================================================================
 
 
 # ---- 1. Load the functions --------------------------------------------------
-# Either source the standalone file (no installation needed) ...
-source("standalone/springrank_functions.R")   # adjust the path to where you put it
-# ... or, if the package is installed:  library(springrank)
-
+source("standalone/springrank_functions.R")   # adjust the path; or library(springrank)
 set.seed(2026)
 
 
-# ---- 2. From an employment panel to moves -----------------------------------
-# A register extract typically has one row per person and year with the
-# person's main employer (if a person has several jobs in a year, choose one
-# first, e.g. the one with the highest earnings).
+# ---- 2. The data: a flow matrix ------------------------------------------------
+# flows[i, j] = number of moves FROM employer i (row) TO employer j (column),
+# with employer ids as row and column names (the same ids in the same order).
+# A base matrix or, for many employers, a sparse matrix from the Matrix
+# package. Stayers on the diagonal may be included; they are ignored.
+# If your matrix has destinations in the rows, use t(flows).
 
-# [simulation only] 2,000 employers of very unequal size, each with a latent
-# quality; 40,000 people observed 2010-2019. Each year about 10% of people
-# consider a move; a move to a better employer is more likely to happen.
+# [simulation only] 2,000 employers of unequal size with a latent quality and a
+# mean wage that partly reflects it. 160,000 potential moves, of which those to
+# a better employer are more likely to happen.
 n_firms <- 2000
-quality <- rnorm(n_firms)                       # the "truth" we try to recover
+quality <- rnorm(n_firms)
 size    <- rexp(n_firms)^2
-firm_id <- sprintf("F%05d", seq_len(n_firms))   # employer ids (any type works)
-n_people <- 40000
-current <- sample(n_firms, n_people, replace = TRUE, prob = size)
-panel <- vector("list", 10)
-for (k in 1:10) {
-  panel[[k]] <- data.frame(person = seq_len(n_people), year = 2009 + k,
-                           employer = firm_id[current])
-  try_move <- runif(n_people) < 0.10
-  target   <- sample(n_firms, n_people, replace = TRUE, prob = size)
-  accept   <- runif(n_people) < plogis(2 * (quality[target] - quality[current]))
-  current  <- ifelse(try_move & accept, target, current)
-}
-panel <- do.call(rbind, panel)
+firms <- data.frame(employer  = sprintf("F%05d", seq_len(n_firms)),
+                    mean_wage = 30000 + 4000 * quality + rnorm(n_firms, 0, 4000))
+o <- sample(n_firms, 160000, replace = TRUE, prob = size)
+d <- sample(n_firms, 160000, replace = TRUE, prob = size)
+happens <- o != d & runif(160000) < 0.10 * plogis(2 * (quality[d] - quality[o]))
+flows <- Matrix::sparseMatrix(i = o[happens], j = d[happens], x = 1,
+                              dims = c(n_firms, n_firms),
+                              dimnames = list(firms$employer, firms$employer))
 # [end simulation only]
 
-# `panel` has columns person, year, employer. Moves = the employer differs
-# between two consecutive years of the same person.
-panel <- panel[order(panel$person, panel$year), ]
-n <- nrow(panel)
-next_row  <- 2:n
-this_row  <- 1:(n - 1)
-is_move <- panel$person[next_row] == panel$person[this_row] &
-           panel$year[next_row]   == panel$year[this_row] + 1 &
-           panel$employer[next_row] != panel$employer[this_row]
-moves <- data.frame(origin      = panel$employer[this_row][is_move],
-                    destination = panel$employer[next_row][is_move])
-nrow(moves)          # number of job-to-job moves
-head(moves)
+sum(flows) - sum(Matrix::diag(flows))     # number of moves between employers
 
 
-# ---- 3. Fit SpringRank -------------------------------------------------------
-# springrank_moves() reads a move origin -> destination as revealed
-# preference: the DESTINATION ranks higher (higher = "destination", default).
-# Use higher = "origin" for a placement logic (e.g. PhD-granting departments
-# rank above the departments that hire their graduates).
-#
-# alpha > 0 ties every employer weakly to 0. This gives a unique solution even
-# if the network falls apart into pieces, and shrinks employers with few
-# moves towards 0 instead of giving them extreme ranks. alpha = 1 is a
-# reasonable start for sparse data; step 9 checks sensitivity.
-fit <- springrank_moves(moves$origin, moves$destination, alpha = 1)
-fit
-# The print-out shows the number of employers and moves, the solver status
-# ("converged = TRUE" is what you want) and the top-ranked employers.
+# ---- 3. Rank the employers ---------------------------------------------------
+# A move is read as revealed preference: the destination ranks above the
+# origin. alpha = 1 keeps employers with few moves close to 0 instead of giving
+# them extreme ranks (see springrank_reference.R for this choice).
+fit <- springrank_moves(flows, alpha = 1)
+fit                                   # check: converged = TRUE
 
 
-# ---- 4. Read the ranking table ----------------------------------------------
+# ---- 4. The ranking table -----------------------------------------------------
 ranks <- as.data.frame(fit)
+names(ranks) <- c("employer", "rank", "hires", "departures")
+ranks$moves <- ranks$hires + ranks$departures
 head(ranks)
-#   node        employer id
-#   rank        SpringRank score. Higher = more attractive (people move there).
-#               Only differences are meaningful: 0 is the alpha "anchor", and
-#               employers with few moves sit close to it.
-#   out_weight  moves INTO the employer (hires from other employers)
-#   in_weight   moves OUT of the employer (departures to other employers)
-#
-# Ranks of employers with few moves are mostly the alpha prior, not data.
-# Report, or at least interpret, only employers above a minimum number of moves:
-ranks$moves <- ranks$out_weight + ranks$in_weight
-summary(ranks$moves)
-ranked <- ranks[ranks$moves >= 10, ]
-nrow(ranked)
-
-# [simulation only] how well does the ranking recover the true quality?
-cor(ranked$rank, quality[match(ranked$node, firm_id)])
+# rank: higher = more attractive. Only differences matter; 0 is not "average"
+# but the anchor that employers with little data are pulled towards.
+# Employers without any move get rank 0 and carry no information.
+# Interpret only employers with enough moves, e.g. at least 10:
+well_observed <- ranks$employer[ranks$moves >= 10]
+length(well_observed)
 
 
-# ---- 5. How steep is the hierarchy? -----------------------------------------
-b <- sr_beta(fit)          # beta_L: fitted by maximum likelihood
-b
-# beta is the inverse temperature: the probability that a move between
-# employers i and j goes TO i is 1 / (1 + exp(-2 * beta * (rank_i - rank_j))).
-# Larger beta = moves follow the ranking more strictly.
-# Attributes: sigma_a = expected share of correctly predicted move directions
-# (0.5 = coin flip, 1 = perfect); loglik_per_edge = fit per move.
-
-# Probability that a move between the top and the 100th employer goes to the top:
-top <- ranked$node[1]; hundredth <- ranked$node[100]
-sr_predict(fit, top, hundredth, beta = b)
-
-# Rescaled ranks: one unit = a 75% chance that a move between two employers
-# one unit apart goes to the higher one. Easier to communicate than raw scores.
-ranks$rank_75 <- sr_rescale(fit, target = 0.75, beta = b)[ranks$node]
-head(ranks[, c("node", "rank", "rank_75", "moves")])
-
-
-# ---- 6. How many moves go down the hierarchy? -------------------------------
-v <- sr_violations(fit)
-v$rate          # share of moves from a higher- to a lower-ranked employer
-# 0 = perfect hierarchy; 0.5 = direction unrelated to the ranking.
-
-
-# ---- 7. Is there a hierarchy at all? ----------------------------------------
-# Permutation test: keeps who moves between which employers, randomises the
-# direction of each move, and compares the fit (energy). Each draw costs one
-# fit; use 1,000 draws for a paper, fewer to try things out.
+# ---- 5. Is there a hierarchy, and how strong is it? -------------------------
+# Compare the real moves with networks in which the direction of each move is
+# random, keeping how many moves there are between each pair of employers.
+# Use 1,000 draws for a paper; 200 is enough to try things out.
 tst <- sr_test(fit, n_null = 200, seed = 1)
-tst$p_value
-# Small p (here 1/201, the minimum with 200 draws) = moves are far more
-# hierarchical than random directions would give.
-c(observed = tst$energy_per_edge, null_mean = mean(tst$energy_null_per_edge))
+up_observed <- tst$up_share                 # share of moves to a higher-ranked employer
+up_random   <- mean(tst$up_share_null)      # the same if directions were random
+round(c(observed = up_observed, random = up_random, p_value = tst$p_value), 3)
+# The random baseline is above 50% because the ranking is fitted to the same
+# moves; compare with it, not with 50%.
+# The smallest possible p-value is 1 / (draws + 1), here 1/201 = 0.005: if you
+# get that, report "p < 0.005". With register data the p-value will almost
+# always be at that minimum; it shows the hierarchy is not an artefact. The
+# finding is the gap between the two shares. In words:
+draws <- length(tst$up_share_null)
+p_text <- if (tst$p_value <= 1 / (draws + 1)) sprintf("p < %g", 1 / draws) else
+  sprintf("p = %.3f", tst$p_value)
+cat(sprintf(paste0("%.0f%% of job-to-job moves go to a higher-ranked employer, compared with ",
+                   "%.0f%% if the direction of moves were random (%s, %d randomisations).\n"),
+            100 * up_observed, 100 * up_random, p_text, draws))
 
 
-# ---- 8. How precise is each employer's rank? --------------------------------
-# Poisson bootstrap: resamples moves, refits, and gives a standard error per
-# employer. Use alpha > 0 (as here). 200+ replicates for final results.
-bs <- sr_bootstrap(fit, R = 100, seed = 1)
-bs <- merge(bs, ranks[, c("node", "moves")], by = "node")
-bs <- bs[order(bs$rank, decreasing = TRUE), ]
-head(bs)
-# se is large for employers with few moves: their position is uncertain.
-tapply(bs$se, cut(bs$moves, c(0, 5, 20, 100, Inf)), median)
-# An approximate 95% interval: rank +/- 1.96 * se.
+# ---- 6. How well does the ranking predict moves? ----------------------------
+accuracy <- attr(sr_beta(fit), "sigma_a")
+round(accuracy, 3)
+# Expected share of move directions predicted correctly (0.5 = coin flip,
+# 1 = perfect). Unlike the share in step 5 it gives less credit for employers
+# with almost equal ranks. It is measured on the same moves the ranking was
+# fitted to, so it is somewhat optimistic.
+cat(sprintf("The ranking predicts the direction of %.0f%% of moves.\n", 100 * accuracy))
 
 
-# ---- 9. Robustness to alpha --------------------------------------------------
-# Ranks of well-observed employers should hardly depend on alpha.
-alphas <- c(0.1, 1, 10)
-fits <- lapply(alphas, function(a) springrank_moves(moves$origin, moves$destination, alpha = a))
-keep <- ranked$node
-rank_by_alpha <- sapply(fits, function(f) f$ranks[keep])
-colnames(rank_by_alpha) <- paste0("alpha=", alphas)
-round(cor(rank_by_alpha, method = "spearman"), 3)
-# Correlations close to 1 = conclusions do not hinge on alpha. Report the
-# choice of alpha, and results for at least one other value.
+# ---- 7. Does the ranking mean anything? -------------------------------------
+# A ranking built only from moves should relate to things it was not built
+# from. Here: the employer's mean wage (in register data e.g. from the earnings
+# register). Other candidates: size, growth, survival, sector.
+check <- merge(ranks[ranks$employer %in% well_observed, ], firms, by = "employer")
+round(cor(check$rank, check$mean_wage, method = "spearman"), 2)
+# A clear positive correlation: workers move towards better-paying employers.
+# A rank that relates to nothing outside the move data would be hard to interpret.
 
 
-# ---- 10. Save the results ----------------------------------------------------
-results <- merge(ranks[, c("node", "rank", "rank_75", "out_weight", "in_weight", "moves")],
-                 bs[, c("node", "se")], by = "node")
-results <- results[order(results$rank, decreasing = TRUE), ]
-# write.csv(results, "springrank_results.csv", row.names = FALSE)
+# ---- 8. Where in the hierarchy do moves go up? ------------------------------
+# Every non-zero cell of the matrix is an origin-destination pair with a count.
+cells <- Matrix::summary(methods::as(flows, "generalMatrix"))
+cells <- cells[cells$i != cells$j, ]
+cells$rank_gain <- fit$ranks[cells$j] - fit$ranks[cells$i]     # destination - origin
+cells$origin_fifth <- cut(fit$ranks[cells$i],
+                          quantile(fit$ranks[well_observed], 0:5 / 5),
+                          labels = paste("fifth", 1:5), include.lowest = TRUE)
+# Share of moves going up, by the origin employer's position (fifth 1 = bottom).
+# Moves from employers outside the range of well-observed ranks are NA and dropped.
+up_by_origin <- tapply(cells$x * (cells$rank_gain > 0), cells$origin_fifth, sum) /
+                tapply(cells$x, cells$origin_fifth, sum)
+round(up_by_origin, 2)
+# Moves from the bottom almost always go up; from the top, there is little room
+# left, so more moves go down. This is the "ladder" seen from each rung.
 #
-# Register data: employer-level results may count as microdata. Check your
-# data provider's output rules (e.g. minimum cell sizes) before exporting
-# anything from the secure environment.
+# With person-level move data (one row per move, with the person's
+# characteristics) you can go further and ask WHO moves up:
+#   moves$rank_gain <- fit$ranks[moves$destination] - fit$ranks[moves$origin]
+#   lm(rank_gain ~ gender + education + age, data = moves)
+
+
+# ---- 9. Save the results ------------------------------------------------------
+# write.csv(ranks, "employer_ranks.csv", row.names = FALSE)
+# Register data: employer-level results may count as microdata. Check your data
+# provider's output rules (e.g. minimum cell sizes) before exporting anything.

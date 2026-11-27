@@ -52,14 +52,25 @@ sr_energy <- function(A, s = NULL) {
 #' `alpha`) for each null network. A small p-value means the network is more
 #' hierarchical than expected given who interacts with whom.
 #'
+#' The same null networks give an interpretable baseline for the share of
+#' edge weight that points down the ranking (`up_share`, for moves: the share
+#' of moves to a higher-ranked employer). Because ranks are fitted to the data,
+#' even random directions produce an up-share above 0.5; `up_share_null` is
+#' the correct comparison.
+#'
 #' @param fit A `"springrank"` object. Edge weights must be integer counts.
 #' @param n_null Number of randomized networks.
 #' @param seed Optional random seed.
 #' @param progress Print progress every 10% of draws.
 #' @param ... Passed to [springrank()] for the null fits (e.g. `tol`).
-#' @return A list with `p_value` (one-sided, with +1 correction),
-#'   `energy` (observed), `energy_null` (vector), and the same quantities per
-#'   unit of edge weight (`energy_per_edge`, `energy_null_per_edge`).
+#' @return A list with
+#'   * `p_value`: one-sided p-value of the energy test, with +1 correction;
+#'   * `up_share`: observed share of edge weight along the ranking
+#'     (`1 - sr_violations(fit)$rate`);
+#'   * `up_share_null`: the same share in each null network (vector);
+#'   * `energy`, `energy_null`: the test statistic, observed and null, and the
+#'     same per unit of edge weight (`energy_per_edge`,
+#'     `energy_null_per_edge`).
 #' @export
 sr_test <- function(fit, n_null = 1000L, seed = NULL, progress = FALSE, ...) {
   .sr_check_fit(fit)
@@ -79,6 +90,7 @@ sr_test <- function(fit, n_null = 1000L, seed = NULL, progress = FALSE, ...) {
   M <- sum(abar)
   H_obs <- sr_energy(A, fit$ranks)
   H_null <- numeric(n_null)
+  up_null <- numeric(n_null)
   step <- max(1L, n_null %/% 10L)
   for (r in seq_len(n_null)) {
     fw <- stats::rbinom(length(abar), size = abar, prob = 0.5)
@@ -89,9 +101,11 @@ sr_test <- function(fit, n_null = 1000L, seed = NULL, progress = FALSE, ...) {
     sr <- suppressWarnings(springrank(Ar, alpha = fit$alpha, method = fit$method,
                                       check_connected = FALSE, ...))
     H_null[r] <- sr_energy(Ar, sr$ranks)
+    up_null[r] <- 1 - sr_violations(sr)$rate
     if (progress && r %% step == 0L) message(sprintf("sr_test: %d / %d", r, n_null))
   }
   list(p_value = (1 + sum(H_null <= H_obs)) / (n_null + 1),
+       up_share = 1 - sr_violations(fit)$rate, up_share_null = up_null,
        energy = H_obs, energy_null = H_null,
        energy_per_edge = H_obs / M, energy_null_per_edge = H_null / M)
 }

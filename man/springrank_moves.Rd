@@ -15,14 +15,18 @@ springrank_moves(
 }
 \arguments{
 \item{origin, destination}{Employer identifiers of each move (or of each
-aggregated origin-destination cell).}
+aggregated origin-destination cell). Alternatively \code{origin} is a flow
+matrix (rows = origin, columns = destination) and \code{destination} is
+omitted.}
 
-\item{n}{Number of moves in each row (default 1, one row per move).}
+\item{n}{Number of moves in each row (default 1, one row per move). Not
+used with a flow matrix.}
 
 \item{higher}{Which side of a move is treated as higher-ranked:
 \code{"destination"} (default) or \code{"origin"}.}
 
-\item{nodes}{Optional vector of all employer identifiers.}
+\item{nodes}{Optional vector of all employer identifiers. Not used with a
+flow matrix.}
 
 \item{...}{Passed to \code{\link[=springrank]{springrank()}} (e.g. \code{alpha}).}
 }
@@ -39,10 +43,28 @@ destination ranks above the origin (edge \code{destination -> origin}). Set
 employers rank above the employers they send workers to (as in
 academic hiring networks).
 }
+\details{
+The moves can be given in two forms:
+\itemize{
+\item as vectors \code{origin} and \code{destination} (one row per move, or per
+aggregated origin-destination cell with counts \code{n});
+\item as a square flow matrix passed as \code{origin} alone, with \strong{rows = origin
+and columns = destination}: \code{flows[i, j]} is the number of moves from
+employer \code{i} to employer \code{j}. A base \code{matrix} or a sparse matrix from
+\pkg{Matrix}; row and column names (identical, in the same order) are
+used as employer ids. The diagonal (stayers) is ignored by SpringRank.
+}
+}
 \examples{
 moves <- data.frame(origin = c("P", "P", "M", "M", "C"),
                     destination = c("M", "C", "C", "P", "M"),
                     n = c(6, 1, 5, 2, 1))
 fit <- springrank_moves(moves$origin, moves$destination, moves$n, alpha = 0.5)
 sort(fit$ranks, decreasing = TRUE)
+
+# the same moves as a flow matrix: rows = origin, columns = destination
+flows <- matrix(0, 3, 3, dimnames = list(c("C", "M", "P"), c("C", "M", "P")))
+flows["P", "M"] <- 6; flows["P", "C"] <- 1; flows["M", "C"] <- 5
+flows["M", "P"] <- 2; flows["C", "M"] <- 1
+sort(springrank_moves(flows, alpha = 0.5)$ranks, decreasing = TRUE)
 }

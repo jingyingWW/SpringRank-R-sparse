@@ -215,3 +215,32 @@ test_that("predict and rescale return plain vectors when beta comes from sr_beta
   expect_null(attr(sr_predict(fit, 1, 2, beta = b), "sigma_a"))
   expect_null(attr(sr_rescale(fit, beta = b), "sigma_a"))
 })
+
+test_that("sr_test reports the up-share and its random-direction baseline", {
+  g <- sr_generate(80, beta = 3, K = 8, seed = 5)
+  fit <- springrank(g$A, alpha = 0.5)
+  tt <- sr_test(fit, n_null = 30, seed = 1)
+  expect_equal(tt$up_share, 1 - sr_violations(fit)$rate)
+  expect_length(tt$up_share_null, 30)
+  # fitted ranks make even random directions look ordered: baseline above 0.5
+  expect_gt(mean(tt$up_share_null), 0.5)
+  expect_gt(tt$up_share, max(tt$up_share_null))
+})
+
+test_that("springrank_moves accepts a flow matrix (rows = origin, columns = destination)", {
+  m <- toy()
+  ids <- sort(unique(c(m$origin, m$destination)))
+  flows <- matrix(0, 3, 3, dimnames = list(ids, ids))
+  for (k in seq_len(nrow(m))) flows[m$origin[k], m$destination[k]] <- m$n[k]
+  diag(flows) <- 50                                   # stayers are ignored
+  ref <- springrank_moves(m$origin, m$destination, m$n, alpha = 0.5)
+  expect_equal(springrank_moves(flows, alpha = 0.5)$ranks, ref$ranks, tolerance = 1e-10)
+  expect_equal(springrank_moves(Matrix::Matrix(flows, sparse = TRUE), alpha = 0.5)$ranks,
+               ref$ranks, tolerance = 1e-10)
+  expect_equal(springrank_moves(flows, alpha = 0.5, higher = "origin")$ranks,
+               -ref$ranks, tolerance = 1e-8)
+  expect_equal(unname(springrank_moves(flows, alpha = 0.5)$out_weight["C"]), 6)  # hires
+  bad <- flows; colnames(bad) <- rev(ids)
+  expect_error(springrank_moves(bad), "same order")
+  expect_error(springrank_moves(m), "flow matrix")
+})

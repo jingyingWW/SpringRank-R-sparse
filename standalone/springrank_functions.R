@@ -1,5 +1,5 @@
 # =============================================================================
-# springrank 0.2.0 -- standalone functions (all package code in one file)
+# springrank 0.3.0 -- standalone functions (all package code in one file)
 # =============================================================================
 #
 # Usage, without installing the package:
@@ -67,7 +67,8 @@ local({
 #'
 #' @return An object of class `"springrank"`: a list with `ranks` (named
 #'   numeric vector), `alpha`, the sparse adjacency matrix `A`, `out_weight`
-#'   and `in_weight` (weighted out-/in-degree), and solver diagnostics.
+#'   and `in_weight` (weighted out-/in-degree, excluding self-loops), and
+#'   solver diagnostics.
 #'
 #' @references De Bacco, C., Larremore, D. B., & Moore, C. (2018). A physical
 #'   model for efficient ranking in networks. *Science Advances*, 4(7),
@@ -116,8 +117,8 @@ springrank <- function(A, alpha = 0, method = c("cg", "direct"),
   names(s) <- .sr_names(A)
 
   structure(list(ranks = s, alpha = alpha, A = A,
-                 out_weight = stats::setNames(kout, names(s)),
-                 in_weight = stats::setNames(kin, names(s)),
+                 out_weight = stats::setNames(kout - Matrix::diag(A), names(s)),
+                 in_weight = stats::setNames(kin - Matrix::diag(A), names(s)),
                  method = method, iterations = diag_info$iter,
                  converged = diag_info$converged, relres = diag_info$relres),
             class = "springrank")
@@ -153,12 +154,25 @@ springrank_edgelist <- function(from, to, weight = 1, nodes = NULL, ...) {
 #' employers rank above the employers they send workers to (as in
 #' academic hiring networks).
 #'
+#' The moves can be given in two forms:
+#' * as vectors `origin` and `destination` (one row per move, or per
+#'   aggregated origin-destination cell with counts `n`);
+#' * as a square flow matrix passed as `origin` alone, with **rows = origin
+#'   and columns = destination**: `flows[i, j]` is the number of moves from
+#'   employer `i` to employer `j`. A base `matrix` or a sparse matrix from
+#'   \pkg{Matrix}; row and column names (identical, in the same order) are
+#'   used as employer ids. The diagonal (stayers) is ignored by SpringRank.
+#'
 #' @param origin,destination Employer identifiers of each move (or of each
-#'   aggregated origin-destination cell).
-#' @param n Number of moves in each row (default 1, one row per move).
+#'   aggregated origin-destination cell). Alternatively `origin` is a flow
+#'   matrix (rows = origin, columns = destination) and `destination` is
+#'   omitted.
+#' @param n Number of moves in each row (default 1, one row per move). Not
+#'   used with a flow matrix.
 #' @param higher Which side of a move is treated as higher-ranked:
 #'   `"destination"` (default) or `"origin"`.
-#' @param nodes Optional vector of all employer identifiers.
+#' @param nodes Optional vector of all employer identifiers. Not used with a
+#'   flow matrix.
 #' @param ... Passed to [springrank()] (e.g. `alpha`).
 #' @return A `"springrank"` object. `out_weight` is then the number of moves
 #'   *into* an employer (hires from other employers) when
@@ -169,11 +183,31 @@ springrank_edgelist <- function(from, to, weight = 1, nodes = NULL, ...) {
 #'                     n = c(6, 1, 5, 2, 1))
 #' fit <- springrank_moves(moves$origin, moves$destination, moves$n, alpha = 0.5)
 #' sort(fit$ranks, decreasing = TRUE)
+#'
+#' # the same moves as a flow matrix: rows = origin, columns = destination
+#' flows <- matrix(0, 3, 3, dimnames = list(c("C", "M", "P"), c("C", "M", "P")))
+#' flows["P", "M"] <- 6; flows["P", "C"] <- 1; flows["M", "C"] <- 5
+#' flows["M", "P"] <- 2; flows["C", "M"] <- 1
+#' sort(springrank_moves(flows, alpha = 0.5)$ranks, decreasing = TRUE)
 springrank_moves <- function(origin, destination, n = 1,
                              higher = c("destination", "origin"),
                              nodes = NULL, ...) {
   higher <- match.arg(higher)
-  if (higher == "destination") {
+  if (missing(destination)) {
+    # flow matrix: rows = origin, columns = destination
+    if (is.null(dim(origin)) || is.data.frame(origin))
+      stop("Give `origin` and `destination` vectors, or a flow matrix (rows = origin, ",
+           "columns = destination) as `origin` alone.", call. = FALSE)
+    rn <- rownames(origin); cn <- colnames(origin)
+    if (!is.null(rn) && !is.null(cn) && !identical(rn, cn))
+      stop("Row and column names of the flow matrix must be the same employers in the ",
+           "same order.", call. = FALSE)
+    if (is.null(rn) && !is.null(cn)) rownames(origin) <- cn
+    if (!is.null(rn) && is.null(cn)) colnames(origin) <- rn
+    A <- .sr_as_sparse(origin)                    # A[o, d] = moves o -> d
+    if (higher == "destination") A <- Matrix::t(A) # edge d -> o: destination above
+    fit <- springrank(A, ...)
+  } else if (higher == "destination") {
     fit <- springrank_edgelist(destination, origin, n, nodes, ...)
   } else {
     fit <- springrank_edgelist(origin, destination, n, nodes, ...)
@@ -426,14 +460,25 @@ sr_energy <- function(A, s = NULL) {
 #' `alpha`) for each null network. A small p-value means the network is more
 #' hierarchical than expected given who interacts with whom.
 #'
+#' The same null networks give an interpretable baseline for the share of
+#' edge weight that points down the ranking (`up_share`, for moves: the share
+#' of moves to a higher-ranked employer). Because ranks are fitted to the data,
+#' even random directions produce an up-share above 0.5; `up_share_null` is
+#' the correct comparison.
+#'
 #' @param fit A `"springrank"` object. Edge weights must be integer counts.
 #' @param n_null Number of randomized networks.
 #' @param seed Optional random seed.
 #' @param progress Print progress every 10% of draws.
 #' @param ... Passed to [springrank()] for the null fits (e.g. `tol`).
-#' @return A list with `p_value` (one-sided, with +1 correction),
-#'   `energy` (observed), `energy_null` (vector), and the same quantities per
-#'   unit of edge weight (`energy_per_edge`, `energy_null_per_edge`).
+#' @return A list with
+#'   * `p_value`: one-sided p-value of the energy test, with +1 correction;
+#'   * `up_share`: observed share of edge weight along the ranking
+#'     (`1 - sr_violations(fit)$rate`);
+#'   * `up_share_null`: the same share in each null network (vector);
+#'   * `energy`, `energy_null`: the test statistic, observed and null, and the
+#'     same per unit of edge weight (`energy_per_edge`,
+#'     `energy_null_per_edge`).
 sr_test <- function(fit, n_null = 1000L, seed = NULL, progress = FALSE, ...) {
   .sr_check_fit(fit)
   if (!is.null(seed)) set.seed(seed)
@@ -452,6 +497,7 @@ sr_test <- function(fit, n_null = 1000L, seed = NULL, progress = FALSE, ...) {
   M <- sum(abar)
   H_obs <- sr_energy(A, fit$ranks)
   H_null <- numeric(n_null)
+  up_null <- numeric(n_null)
   step <- max(1L, n_null %/% 10L)
   for (r in seq_len(n_null)) {
     fw <- stats::rbinom(length(abar), size = abar, prob = 0.5)
@@ -462,9 +508,11 @@ sr_test <- function(fit, n_null = 1000L, seed = NULL, progress = FALSE, ...) {
     sr <- suppressWarnings(springrank(Ar, alpha = fit$alpha, method = fit$method,
                                       check_connected = FALSE, ...))
     H_null[r] <- sr_energy(Ar, sr$ranks)
+    up_null[r] <- 1 - sr_violations(sr)$rate
     if (progress && r %% step == 0L) message(sprintf("sr_test: %d / %d", r, n_null))
   }
   list(p_value = (1 + sum(H_null <= H_obs)) / (n_null + 1),
+       up_share = 1 - sr_violations(fit)$rate, up_share_null = up_null,
        energy = H_obs, energy_null = H_null,
        energy_per_edge = H_obs / M, energy_null_per_edge = H_null / M)
 }

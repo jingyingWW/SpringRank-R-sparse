@@ -18,9 +18,16 @@ sr_test(fit, n_null = 1000L, seed = NULL, progress = FALSE, ...)
 \item{...}{Passed to \code{\link[=springrank]{springrank()}} for the null fits (e.g. \code{tol}).}
 }
 \value{
-A list with \code{p_value} (one-sided, with +1 correction),
-\code{energy} (observed), \code{energy_null} (vector), and the same quantities per
-unit of edge weight (\code{energy_per_edge}, \code{energy_null_per_edge}).
+A list with
+\itemize{
+\item \code{p_value}: one-sided p-value of the energy test, with +1 correction;
+\item \code{up_share}: observed share of edge weight along the ranking
+(\code{1 - sr_violations(fit)$rate});
+\item \code{up_share_null}: the same share in each null network (vector);
+\item \code{energy}, \code{energy_null}: the test statistic, observed and null, and the
+same per unit of edge weight (\code{energy_per_edge},
+\code{energy_null_per_edge}).
+}
 }
 \description{
 Permutation test of De Bacco et al. (2018): the observed SpringRank energy
@@ -29,4 +36,11 @@ randomized while the total weight between each pair of nodes,
 \eqn{A_{ij} + A_{ji}}, is kept fixed. Ranks are re-estimated (same
 \code{alpha}) for each null network. A small p-value means the network is more
 hierarchical than expected given who interacts with whom.
+}
+\details{
+The same null networks give an interpretable baseline for the share of
+edge weight that points down the ranking (\code{up_share}, for moves: the share
+of moves to a higher-ranked employer). Because ranks are fitted to the data,
+even random directions produce an up-share above 0.5; \code{up_share_null} is
+the correct comparison.
 }

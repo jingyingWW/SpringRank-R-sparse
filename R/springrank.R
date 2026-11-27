@@ -28,7 +28,8 @@
 #'
 #' @return An object of class `"springrank"`: a list with `ranks` (named
 #'   numeric vector), `alpha`, the sparse adjacency matrix `A`, `out_weight`
-#'   and `in_weight` (weighted out-/in-degree), and solver diagnostics.
+#'   and `in_weight` (weighted out-/in-degree, excluding self-loops), and
+#'   solver diagnostics.
 #'
 #' @references De Bacco, C., Larremore, D. B., & Moore, C. (2018). A physical
 #'   model for efficient ranking in networks. *Science Advances*, 4(7),
@@ -78,8 +79,8 @@ springrank <- function(A, alpha = 0, method = c("cg", "direct"),
   names(s) <- .sr_names(A)
 
   structure(list(ranks = s, alpha = alpha, A = A,
-                 out_weight = stats::setNames(kout, names(s)),
-                 in_weight = stats::setNames(kin, names(s)),
+                 out_weight = stats::setNames(kout - Matrix::diag(A), names(s)),
+                 in_weight = stats::setNames(kin - Matrix::diag(A), names(s)),
                  method = method, iterations = diag_info$iter,
                  converged = diag_info$converged, relres = diag_info$relres),
             class = "springrank")
@@ -116,12 +117,25 @@ springrank_edgelist <- function(from, to, weight = 1, nodes = NULL, ...) {
 #' employers rank above the employers they send workers to (as in
 #' academic hiring networks).
 #'
+#' The moves can be given in two forms:
+#' * as vectors `origin` and `destination` (one row per move, or per
+#'   aggregated origin-destination cell with counts `n`);
+#' * as a square flow matrix passed as `origin` alone, with **rows = origin
+#'   and columns = destination**: `flows[i, j]` is the number of moves from
+#'   employer `i` to employer `j`. A base `matrix` or a sparse matrix from
+#'   \pkg{Matrix}; row and column names (identical, in the same order) are
+#'   used as employer ids. The diagonal (stayers) is ignored by SpringRank.
+#'
 #' @param origin,destination Employer identifiers of each move (or of each
-#'   aggregated origin-destination cell).
-#' @param n Number of moves in each row (default 1, one row per move).
+#'   aggregated origin-destination cell). Alternatively `origin` is a flow
+#'   matrix (rows = origin, columns = destination) and `destination` is
+#'   omitted.
+#' @param n Number of moves in each row (default 1, one row per move). Not
+#'   used with a flow matrix.
 #' @param higher Which side of a move is treated as higher-ranked:
 #'   `"destination"` (default) or `"origin"`.
-#' @param nodes Optional vector of all employer identifiers.
+#' @param nodes Optional vector of all employer identifiers. Not used with a
+#'   flow matrix.
 #' @param ... Passed to [springrank()] (e.g. `alpha`).
 #' @return A `"springrank"` object. `out_weight` is then the number of moves
 #'   *into* an employer (hires from other employers) when
@@ -132,12 +146,32 @@ springrank_edgelist <- function(from, to, weight = 1, nodes = NULL, ...) {
 #'                     n = c(6, 1, 5, 2, 1))
 #' fit <- springrank_moves(moves$origin, moves$destination, moves$n, alpha = 0.5)
 #' sort(fit$ranks, decreasing = TRUE)
+#'
+#' # the same moves as a flow matrix: rows = origin, columns = destination
+#' flows <- matrix(0, 3, 3, dimnames = list(c("C", "M", "P"), c("C", "M", "P")))
+#' flows["P", "M"] <- 6; flows["P", "C"] <- 1; flows["M", "C"] <- 5
+#' flows["M", "P"] <- 2; flows["C", "M"] <- 1
+#' sort(springrank_moves(flows, alpha = 0.5)$ranks, decreasing = TRUE)
 #' @export
 springrank_moves <- function(origin, destination, n = 1,
                              higher = c("destination", "origin"),
                              nodes = NULL, ...) {
   higher <- match.arg(higher)
-  if (higher == "destination") {
+  if (missing(destination)) {
+    # flow matrix: rows = origin, columns = destination
+    if (is.null(dim(origin)) || is.data.frame(origin))
+      stop("Give `origin` and `destination` vectors, or a flow matrix (rows = origin, ",
+           "columns = destination) as `origin` alone.", call. = FALSE)
+    rn <- rownames(origin); cn <- colnames(origin)
+    if (!is.null(rn) && !is.null(cn) && !identical(rn, cn))
+      stop("Row and column names of the flow matrix must be the same employers in the ",
+           "same order.", call. = FALSE)
+    if (is.null(rn) && !is.null(cn)) rownames(origin) <- cn
+    if (!is.null(rn) && is.null(cn)) colnames(origin) <- rn
+    A <- .sr_as_sparse(origin)                    # A[o, d] = moves o -> d
+    if (higher == "destination") A <- Matrix::t(A) # edge d -> o: destination above
+    fit <- springrank(A, ...)
+  } else if (higher == "destination") {
     fit <- springrank_edgelist(destination, origin, n, nodes, ...)
   } else {
     fit <- springrank_edgelist(origin, destination, n, nodes, ...)

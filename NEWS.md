@@ -1,3 +1,17 @@
+# springrank 0.3.0
+
+* `springrank_moves()` accepts a flow matrix (rows = origin, columns =
+  destination) as its only data argument, so the direction convention is
+  applied for you; base and sparse matrices work.
+* `sr_test()` also returns `up_share`, the share of edge weight (moves) going
+  up the ranking, and `up_share_null`, the same share in each randomised
+  network: an interpretable effect size with its correct baseline.
+* `out_weight` and `in_weight` (hires and departures) now exclude self-loops,
+  e.g. stayers on the diagonal of a flow matrix. Ranks are unaffected.
+* The example is split into `examples/springrank_example.R` (the empirical
+  workflow, starting from a flow matrix) and `examples/springrank_reference.R`
+  (beta, rescaling, bootstrap, alpha, direction, Python compatibility).
+
 # springrank 0.2.0
 
 * New `standalone/springrank_functions.R`: all functions in one file that can

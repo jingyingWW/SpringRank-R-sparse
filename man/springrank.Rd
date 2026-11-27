@@ -43,7 +43,8 @@ weakly connected components (needs \pkg{igraph}; skipped otherwise).}
 \value{
 An object of class \code{"springrank"}: a list with \code{ranks} (named
 numeric vector), \code{alpha}, the sparse adjacency matrix \code{A}, \code{out_weight}
-and \code{in_weight} (weighted out-/in-degree), and solver diagnostics.
+and \code{in_weight} (weighted out-/in-degree, excluding self-loops), and
+solver diagnostics.
 }
 \description{
 Computes SpringRank scores (De Bacco, Larremore & Moore 2018) by solving the
