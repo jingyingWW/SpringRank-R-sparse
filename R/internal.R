@@ -131,6 +131,14 @@
   # 100000 and keeps only 15 significant digits, which breaks matching against
   # integer ids and can merge distinct long ids; whole numbers are therefore
   # printed in full.
+  if (inherits(x, "integer64")) {
+    # bit64 class (e.g. long ids read by data.table::fread): the payload is
+    # not a real double, so it must be converted by bit64 itself.
+    if (!requireNamespace("bit64", quietly = TRUE))
+      stop("Node ids are of class 'integer64'; install 'bit64' or convert them ",
+           "with as.character() first.", call. = FALSE)
+    return(as.character(x))
+  }
   if (is.double(x) && !inherits(x, c("Date", "POSIXt", "difftime"))) {
     ok <- is.finite(x)
     if (all(x[ok] == floor(x[ok])) && all(abs(x[ok]) < 2^53)) {

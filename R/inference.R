@@ -86,7 +86,8 @@ sr_test <- function(fit, n_null = 1000L, seed = NULL, progress = FALSE, ...) {
     Ar <- Matrix::sparseMatrix(i = c(p$i, p$j, loops), j = c(p$j, p$i, loops),
                                x = c(fw, bw, dg[loops]), dims = c(N, N))
     Ar <- Matrix::drop0(Ar)
-    sr <- suppressWarnings(springrank(Ar, alpha = fit$alpha, method = fit$method, ...))
+    sr <- suppressWarnings(springrank(Ar, alpha = fit$alpha, method = fit$method,
+                                      check_connected = FALSE, ...))
     H_null[r] <- sr_energy(Ar, sr$ranks)
     if (progress && r %% step == 0L) message(sprintf("sr_test: %d / %d", r, n_null))
   }
@@ -111,20 +112,27 @@ sr_test <- function(fit, n_null = 1000L, seed = NULL, progress = FALSE, ...) {
 #'   replicate ranks (memory: 8 * nodes * R bytes).
 #' @param progress Print progress every 10% of replicates.
 #' @param ... Passed to [springrank()] (e.g. `tol`).
-#' @return A data frame with `node`, `rank`, `boot_mean`, `se`, sorted by
-#'   rank; with `keep = TRUE` a list with that data frame (`summary`) and the
-#'   matrix (`replicates`).
-#' @note With `alpha = 0` ranks are only identified up to a shift, so each
-#'   replicate is mean-centred; standard errors then refer to positions
-#'   relative to the mean.
+#' @return A data frame with `node`, `rank`, `boot_mean`, `se` and `n_rep`
+#'   (number of replicates the node entered), sorted by rank; with
+#'   `keep = TRUE` a list with that data frame (`summary`) and the matrix
+#'   (`replicates`).
+#' @note Use `alpha > 0` for the bootstrap. With `alpha = 0` a node that
+#'   loses all its edges in a replicate has no defined rank; it is then left
+#'   out of that replicate (`NA`, counted in `n_rep`) and the remaining ranks
+#'   are re-centred. Small groups of nodes that become disconnected from the
+#'   rest still get arbitrary offsets, so a warning is given.
 #' @export
 sr_bootstrap <- function(fit, R = 200L, seed = NULL, keep = FALSE, progress = FALSE, ...) {
   .sr_check_fit(fit)
   if (!is.null(seed)) set.seed(seed)
+  if (fit$alpha == 0)
+    warning(paste0("Bootstrap with alpha = 0: replicates can disconnect the network, which ",
+                   "makes ranks of the disconnected parts arbitrary. Prefer alpha > 0."),
+            call. = FALSE)
   A <- fit$A
   N <- nrow(A)
   t <- .sr_triplets(A)
-  mean_ <- numeric(N); m2 <- numeric(N)
+  mean_ <- numeric(N); m2 <- numeric(N); n_ok <- numeric(N)
   reps <- if (keep) matrix(NA_real_, N, R, dimnames = list(names(fit$ranks), NULL)) else NULL
   step <- max(1L, R %/% 10L)
   for (r in seq_len(R)) {
@@ -132,15 +140,29 @@ sr_bootstrap <- function(fit, R = 200L, seed = NULL, keep = FALSE, progress = FA
     Ab <- Matrix::drop0(Matrix::sparseMatrix(i = t$i, j = t$j, x = x, dims = c(N, N)))
     sb <- suppressWarnings(springrank(Ab, alpha = fit$alpha, method = fit$method,
                                       x0 = if (fit$method == "cg") unname(fit$ranks) else NULL,
-                                      ...))$ranks
+                                      check_connected = FALSE, ...))$ranks
+    sb <- unname(sb)
+    if (fit$alpha == 0) {
+      # nodes without edges between distinct nodes have no defined rank
+      off <- Ab; Matrix::diag(off) <- 0
+      ok <- (Matrix::rowSums(off) + Matrix::colSums(off)) > 0
+      sb[!ok] <- NA_real_
+      sb[ok] <- sb[ok] - mean(sb[ok])
+    } else {
+      ok <- rep(TRUE, N)
+    }
+    n_ok <- n_ok + ok
     delta <- sb - mean_
-    mean_ <- mean_ + delta / r
-    m2 <- m2 + delta * (sb - mean_)
+    mean_[ok] <- mean_[ok] + delta[ok] / n_ok[ok]
+    m2[ok] <- m2[ok] + delta[ok] * (sb[ok] - mean_[ok])
     if (keep) reps[, r] <- sb
     if (progress && r %% step == 0L) message(sprintf("sr_bootstrap: %d / %d", r, R))
   }
+  mean_[n_ok == 0] <- NA_real_
   out <- data.frame(node = names(fit$ranks), rank = unname(fit$ranks),
-                    boot_mean = mean_, se = sqrt(m2 / max(1L, R - 1L)),
+                    boot_mean = mean_,
+                    se = ifelse(n_ok > 1, sqrt(m2 / pmax(1, n_ok - 1)), NA_real_),
+                    n_rep = as.integer(n_ok),
                     stringsAsFactors = FALSE)
   out <- out[order(out$rank, decreasing = TRUE), , drop = FALSE]
   rownames(out) <- NULL

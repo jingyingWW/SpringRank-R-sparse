@@ -10,7 +10,8 @@ springrank(
   method = c("cg", "direct"),
   tol = 1e-10,
   maxit = 10000L,
-  x0 = NULL
+  x0 = NULL,
+  check_connected = TRUE
 )
 }
 \arguments{
@@ -35,6 +36,9 @@ large networks.}
 
 \item{x0}{Optional starting vector for \code{"cg"} (e.g. ranks from an earlier
 fit).}
+
+\item{check_connected}{With \code{alpha = 0}, warn if the network has several
+weakly connected components (needs \pkg{igraph}; skipped otherwise).}
 }
 \value{
 An object of class \code{"springrank"}: a list with \code{ranks} (named

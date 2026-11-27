@@ -3,3 +3,6 @@
 ^README\.md$
 ^\.gitignore$
 ^CITATION\.cff$
+^standalone$
+^examples$
+^tools$

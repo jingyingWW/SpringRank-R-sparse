@@ -70,7 +70,7 @@ test_that("beta estimates recover the generating steepness roughly", {
   b <- as.numeric(sr_beta(fit))
   expect_gt(b, 1)
   expect_lt(b, 4)
-  bl <- sr_beta(fit, type = "local")
+  bl <- suppressWarnings(sr_beta(fit, type = "local"))  # may hit the cap
   expect_true(attr(bl, "sigma_a") > 0.5)
 })
 
@@ -153,4 +153,65 @@ test_that("global beta solves the paper's estimating equation (Eq. S39)", {
   expect_equal(attr(sr_beta(fit), "sigma_a"), sig, tolerance = 1e-10)
   # energy against the dense formula
   expect_equal(sr_energy(fit), 0.5 * sum(A * (D - 1)^2), tolerance = 1e-10)
+})
+
+# Literal R translations of the Python package's helper loops (springrank.py,
+# v0.0.10, _eqs39 and _eq12_ish), used to check compat = "python".
+py_eqs39 <- function(beta, s, A) {
+  nz <- which(A != 0, arr.ind = TRUE); x <- 0
+  for (k in seq_len(nrow(nz))) {
+    i <- nz[k, 1]; j <- nz[k, 2]; aij <- A[i, j]; aji <- A[j, i]
+    term <- (s[i] - s[j]) * (aij - (aij + aji) / (1 + exp(-2 * beta * (s[i] - s[j]))))
+    x <- x + if (aji == 0) 2 * term else term
+  }
+  x
+}
+py_eq12 <- function(beta, s, A) {
+  nz <- which(A != 0, arr.ind = TRUE); x <- 0
+  for (k in seq_len(nrow(nz))) {
+    i <- nz[k, 1]; j <- nz[k, 2]; aij <- A[i, j]; aji <- A[j, i]
+    x <- x + abs(aij - (aij + aji) / (1 + exp(-2 * beta * (s[i] - s[j]))))
+  }
+  x
+}
+
+test_that("compat = 'python' reproduces the Python beta definitions", {
+  g <- sr_generate(60, beta = 1, alpha = 1, K = 6, seed = 9)
+  fit <- springrank(g$A, alpha = 0.5)
+  A <- as.matrix(fit$A); s <- unname(fit$ranks)
+  bg <- as.numeric(sr_beta(fit, compat = "python"))
+  expect_lt(abs(py_eqs39(bg, s, A)), 1e-6)
+  # global: same root as the paper version (Python's sum is just twice as large)
+  expect_equal(bg, as.numeric(sr_beta(fit)), tolerance = 1e-8)
+  # local: R's optimum is at least as good as a fine grid search on Python's objective
+  bl <- as.numeric(suppressWarnings(sr_beta(fit, type = "local", compat = "python")))
+  grid <- seq(0.01, 20, by = 0.01)
+  best <- min(vapply(grid, py_eq12, 0, s = s, A = A))
+  expect_lte(py_eq12(bl, s, A), best + 1e-8)
+})
+
+test_that("bootstrap with alpha = 0 drops nodes that lose all edges", {
+  fit <- springrank_edgelist(c("a", "b", "c", "d", "a", "b", "d"),
+                             c("b", "c", "d", "e", "c", "d", "b"), alpha = 0)
+  expect_warning(bs <- sr_bootstrap(fit, R = 100, seed = 1, keep = TRUE), "alpha > 0")
+  x <- bs$replicates["e", ]
+  # e has one edge of weight 1: it is absent in about exp(-1) = 37% of replicates
+  expect_gt(mean(is.na(x)), 0.2)
+  expect_equal(bs$summary$n_rep[bs$summary$node == "e"], sum(!is.na(x)))
+  # remaining replicates are re-centred
+  expect_equal(mean(bs$replicates[, 1], na.rm = TRUE), 0, tolerance = 1e-10)
+})
+
+test_that("integer64 node ids are handled", {
+  skip_if_not_installed("bit64")
+  ids <- bit64::as.integer64(c("9000000000000001", "9000000000000002", "9000000000000003"))
+  fit <- springrank_edgelist(ids[c(1, 2)], ids[c(2, 3)], alpha = 1)
+  expect_equal(sort(names(fit$ranks)), as.character(sort(as.character(ids))))
+})
+
+test_that("predict and rescale return plain vectors when beta comes from sr_beta()", {
+  fit <- springrank(sr_generate(30, K = 5, seed = 10)$A, alpha = 1)
+  b <- sr_beta(fit)
+  expect_null(attr(sr_predict(fit, 1, 2, beta = b), "sigma_a"))
+  expect_null(attr(sr_rescale(fit, beta = b), "sigma_a"))
 })

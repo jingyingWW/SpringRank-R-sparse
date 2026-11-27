@@ -23,6 +23,8 @@
 #' @param maxit Maximum number of `"cg"` iterations.
 #' @param x0 Optional starting vector for `"cg"` (e.g. ranks from an earlier
 #'   fit).
+#' @param check_connected With `alpha = 0`, warn if the network has several
+#'   weakly connected components (needs \pkg{igraph}; skipped otherwise).
 #'
 #' @return An object of class `"springrank"`: a list with `ranks` (named
 #'   numeric vector), `alpha`, the sparse adjacency matrix `A`, `out_weight`
@@ -40,7 +42,8 @@
 #' fit$ranks
 #' @export
 springrank <- function(A, alpha = 0, method = c("cg", "direct"),
-                       tol = 1e-10, maxit = 10000L, x0 = NULL) {
+                       tol = 1e-10, maxit = 10000L, x0 = NULL,
+                       check_connected = TRUE) {
   method <- match.arg(method)
   A <- .sr_as_sparse(A)
   if (!is.numeric(alpha) || length(alpha) != 1L || !is.finite(alpha) || alpha < 0)
@@ -52,7 +55,7 @@ springrank <- function(A, alpha = 0, method = c("cg", "direct"),
   b <- kout - kin
   L <- .sr_operator(A, kout, kin, alpha)
 
-  if (alpha == 0) .sr_check_connected(A)
+  if (alpha == 0 && check_connected) .sr_check_connected(A)
 
   if (method == "cg") {
     d <- kout + kin + alpha

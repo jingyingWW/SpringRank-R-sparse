@@ -6,20 +6,33 @@ It is a port of the Python package [LarremoreLab/SpringRank](https://github.com/
 
 This is an **unofficial** port. It is not affiliated with or endorsed by the original authors; see [Credits](#credits).
 
-## Installation
+## Two ways to use it
+
+**As an R package** (recommended where you can install packages):
 
 ```r
 # install.packages("remotes")
 remotes::install_github("jingyingWW/SpringRank-R-sparse")
+library(springrank)
 ```
 
-Only depends on `Matrix` (ships with R). `igraph` is optional and only used to warn about disconnected networks when `alpha = 0`.
-
-## Usage
+**Without installing anything**, e.g. on a secure server for register data: copy the single file [`standalone/springrank_functions.R`](standalone/springrank_functions.R) and
 
 ```r
-library(springrank)
+source("springrank_functions.R")
+```
 
+It contains exactly the package code (generated from `R/` by `tools/build_standalone.R`; `validation/check_standalone.R` verifies that it gives identical results).
+
+Either way the only dependency is `Matrix`, which ships with R. `igraph` is optional (warns about disconnected networks when `alpha = 0`); `bit64` is needed only if node ids are of class `integer64`, as `data.table::fread()` produces for long ids.
+
+## Getting started
+
+[`examples/springrank_example.R`](examples/springrank_example.R) is a complete worked example on simulated register-style data: from a person-year employment panel to job-to-job moves, fitting, reading the ranking table, steepness, violations, the significance test, bootstrap standard errors, robustness to `alpha`, and saving results. Each step explains how to read the output. It runs in a few seconds.
+
+The short version:
+
+```r
 # Worker moves between employers (one row per move, or aggregated with n)
 moves <- data.frame(origin      = c("P", "P", "M", "M", "C"),
                     destination = c("M", "C", "C", "P", "M"),
@@ -42,36 +55,42 @@ For a training/placement logic (origin employers rank above the employers they s
 
 General networks: `springrank(A, alpha)` takes an adjacency matrix where `A[i, j]` counts observations of `i` above `j`; `springrank_edgelist(from, to, weight)` takes an edge list.
 
-## Functions
+## Functions, and what is added to the Python package
 
-| Function | Purpose |
-|---|---|
-| `springrank()` | Ranks from an adjacency matrix (sparse CG solver, or `method = "direct"`) |
-| `springrank_edgelist()` | Ranks from an edge list (`from` above `to`) |
-| `springrank_moves()` | Ranks from origin–destination moves, with explicit direction convention |
-| `sr_beta()` | Inverse temperature: `"global"` (β_L, max. conditional likelihood) or `"local"` (β_a, max. accuracy σ_a) |
-| `sr_predict()`, `sr_rescale()` | Edge-direction probabilities; rescaled ranks |
-| `sr_violations()` | Edge weight against the ranking |
-| `sr_energy()`, `sr_test()` | SpringRank energy; permutation test for hierarchy |
-| `sr_bootstrap()` | Poisson-bootstrap standard errors (memory constant in R) |
-| `sr_generate()` | Simulate from the SpringRank generative model (small N) |
+| Function | Purpose | Python package |
+|---|---|---|
+| `springrank()` | Ranks from an adjacency matrix (sparse CG solver, or `method = "direct"`) | `SpringRank.fit()` |
+| `sr_beta()` | Inverse temperature: `"global"` (β_L, max. conditional likelihood) or `"local"` (β_a, max. accuracy σ_a) | `get_beta()` |
+| `sr_predict()` | Probability that an edge between two nodes points one way | `predict()` |
+| `sr_rescale()` | Ranks rescaled so 1 unit = a chosen win probability | `get_rescaled_ranks()` |
+| `springrank_edgelist()` | Ranks from an edge list (`from` above `to`), any id type | added |
+| `springrank_moves()` | Ranks from origin–destination moves, with explicit direction convention | added |
+| `sr_violations()` | Edge weight against the ranking | added |
+| `sr_energy()`, `sr_test()` | SpringRank energy; permutation test for hierarchy (in the paper, not in the Python package) | added |
+| `sr_bootstrap()` | Poisson-bootstrap standard errors per node (new; not in the paper) | added |
+| `sr_generate()` | Simulate from the SpringRank generative model (in the paper; small N) | added |
+
+Also added: `print()` and `as.data.frame()` methods, the diagnostics σ_a and log-likelihood per edge returned with every β, a warning when `alpha = 0` is used on a disconnected network, and a sparse implementation throughout (the Python check for a perfect hierarchy builds a dense N×N matrix).
 
 ## Choosing `alpha`
 
 - `alpha = 0`: unregularized; ranks are mean-centred and only comparable within one weakly connected component.
-- `alpha > 0`: every node is tied to 0 by a weak spring. Gives a unique solution for any network and shrinks nodes with few edges towards 0 — recommended for sparse data. Report results for a few values.
+- `alpha > 0`: every node is tied to 0 by a weak spring. Gives a unique solution for any network and shrinks nodes with few edges towards 0 — recommended for sparse data, and needed for the bootstrap. Report results for a few values.
 
-## Validation
+## Validation and Python compatibility
 
-`validation/compare_python.R` compares against the Python package (`pip install springrank`). Against version 0.0.10 of the Python package, on simulated networks (400 to 3,000 nodes, `alpha` 0 and 0.5), the ranks agree to < 1e-7, and β_L and edge predictions agree to all printed digits. β_a agrees on the generated network and differs on the sparse mobility-like network (capped at 20 here, about 14 in Python), for the reason given below.
+`validation/compare_python.R` runs both packages on the same networks and compares everything the Python package computes: ranks, β_L, β_a, rescaled ranks and predictions. Against Python SpringRank 0.0.10, on 18 cases (six kinds of network from 3 to 3,000 nodes, including weighted networks with self-loops, random directions and an acyclic network; `alpha` 0, 0.1 and 1), all agree within the tolerances (ranks and predictions to < 1e-7, β_L to < 1e-9, β_a to < 1e-5). Run it yourself with
+
+```bash
+SPRINGRANK_PYTHON=python3 Rscript validation/compare_python.R
+```
+
+The Python code departs from the paper in two places. By default this package follows the paper; `sr_beta(fit, compat = "python")` (also accepted by `sr_predict()` and `sr_rescale()`) reproduces the Python results exactly:
+
+- **β_a (local):** σ_a (Eq. 12 in the paper) counts every pair of nodes equally. The Python code visits only stored edges, so pairs with moves in both directions count twice. The two can differ a lot on sparse data (e.g. 14 in Python vs. the cap of 20 following the paper). β_a is often very large or at the cap on sparse data; use β_L as the steepness measure.
+- **β_L at the boundary:** if the root of the estimating equation is below 0.01, Python returns the cap of 20; this package returns the root (0 at the lowest). This did not occur in any test case, because ranks fitted to the same data are rarely that flat; otherwise β_L agrees.
 
 Independently of Python, the unit tests check the solvers against a dense solve, and β_L, σ_a and the energy against the paper's formulas evaluated on dense matrices.
-
-Intentional differences from the Python package:
-
-- **β_a (local):** σ_a (Eq. 12 in the paper) sums over all ordered node pairs. The Python code visits only stored edges, so reciprocated pairs get twice the weight of one-directional pairs. This package follows the paper, so β_a can differ. β_a is often very large or at the cap on sparse data; use β_L as the steepness measure.
-- **β_L at the boundary:** the estimating equation is monotone in β, so if its root is at 0 this package returns 0 (the Python version returns the cap of 20 whenever root-finding on [0.01, 20] fails).
-- **Scalability:** the Python check for a perfect hierarchy converts the matrix to dense; here all post-estimation functions work on sparse triplets.
 
 ## Performance
 

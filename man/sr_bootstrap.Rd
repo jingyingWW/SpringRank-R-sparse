@@ -21,9 +21,10 @@ replicate ranks (memory: 8 * nodes * R bytes).}
 \item{...}{Passed to \code{\link[=springrank]{springrank()}} (e.g. \code{tol}).}
 }
 \value{
-A data frame with \code{node}, \code{rank}, \code{boot_mean}, \code{se}, sorted by
-rank; with \code{keep = TRUE} a list with that data frame (\code{summary}) and the
-matrix (\code{replicates}).
+A data frame with \code{node}, \code{rank}, \code{boot_mean}, \code{se} and \code{n_rep}
+(number of replicates the node entered), sorted by rank; with
+\code{keep = TRUE} a list with that data frame (\code{summary}) and the matrix
+(\code{replicates}).
 }
 \description{
 Poisson bootstrap: each edge weight \eqn{A_{ij}} is replaced by a draw
@@ -34,7 +35,9 @@ running means and variances are accumulated so memory use does not grow
 with \code{R} unless \code{keep = TRUE}.
 }
 \note{
-With \code{alpha = 0} ranks are only identified up to a shift, so each
-replicate is mean-centred; standard errors then refer to positions
-relative to the mean.
+Use \code{alpha > 0} for the bootstrap. With \code{alpha = 0} a node that
+loses all its edges in a replicate has no defined rank; it is then left
+out of that replicate (\code{NA}, counted in \code{n_rep}) and the remaining ranks
+are re-centred. Small groups of nodes that become disconnected from the
+rest still get arbitrary offsets, so a warning is given.
 }

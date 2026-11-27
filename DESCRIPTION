@@ -1,7 +1,7 @@
 Package: springrank
 Type: Package
 Title: Scalable SpringRank for Large Sparse Directed Networks
-Version: 0.1.0
+Version: 0.2.0
 Authors@R: c(
     person("Jingying", "Wang", email = "wang@soziologie.uzh.ch",
            role = c("aut", "cre", "cph"),
@@ -35,7 +35,7 @@ Copyright: See file inst/COPYRIGHTS
 Encoding: UTF-8
 Depends: R (>= 4.1.0)
 Imports: Matrix (>= 1.5-0), methods, stats
-Suggests: igraph, testthat (>= 3.0.0)
+Suggests: bit64, igraph, testthat (>= 3.0.0)
 Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.3.2

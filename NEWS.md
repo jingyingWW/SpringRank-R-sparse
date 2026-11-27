@@ -1,3 +1,25 @@
+# springrank 0.2.0
+
+* New `standalone/springrank_functions.R`: all functions in one file that can
+  be `source()`d without installing the package (generated from `R/` by
+  `tools/build_standalone.R`, checked by `validation/check_standalone.R`).
+* New worked example `examples/springrank_example.R` for employer-to-employer
+  moves from a person-year panel.
+* `sr_beta()` gains `compat = "python"`, which reproduces the Python package's
+  β_L and β_a exactly. The default (`"paper"`) is unchanged.
+* `validation/compare_python.R` now compares ranks, β_L, β_a, rescaled ranks
+  and predictions on 18 cases and reports PASS/FAIL.
+* Bug fixes:
+  - `sr_bootstrap()` with `alpha = 0`: nodes that lose all their edges in a
+    replicate no longer contribute their (arbitrary) starting value; they are
+    left out of that replicate. A warning recommends `alpha > 0`. The result
+    gains a column `n_rep`.
+  - `sr_predict()` and `sr_rescale()` no longer copy β's attributes onto their
+    result.
+  - Node ids of class `integer64` (bit64) are converted correctly.
+* `springrank()` gains `check_connected`; `sr_test()` and `sr_bootstrap()` skip
+  the connectivity check in each replicate, which saves time on large data.
+
 # springrank 0.1.0
 
 * First public release.
@@ -10,3 +32,6 @@
 * Ported from the Python package
   [LarremoreLab/SpringRank](https://github.com/LarremoreLab/SpringRank)
   (v0.0.10); see the README for intentional differences.
+* Fixed before release: numeric node ids such as 100000 were turned into
+  "1e+05" and long ids could merge; `sr_test()` accepted non-integer weights;
+  `sr_beta()` returned the cap instead of 0 when all ranks were tied.

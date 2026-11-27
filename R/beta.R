@@ -18,17 +18,37 @@
 #' `max_beta` is returned with a warning. If all connected nodes are tied,
 #' \eqn{\beta} is not identified and 0 is returned with a warning.
 #'
+#' @section Python compatibility:
+#' With `compat = "python"` the estimate reproduces the Python package
+#' (LarremoreLab/SpringRank 0.0.10) exactly, including its two departures
+#' from the paper:
+#' * **local:** Python sums Eq. 12 over the *stored* edges only, so a pair of
+#'   nodes with edges in both directions counts twice and a one-directional
+#'   pair once. The paper (and `compat = "paper"`) counts every pair equally.
+#' * **global:** Python searches for the root on `[0.01, 20]` and returns the
+#'   cap (20) whenever there is no sign change in that interval, also when the
+#'   true root is below 0.01. `compat = "paper"` searches `[0, max_beta]` and
+#'   returns 0 if the root is at 0.
+#'
+#' For data with few reciprocated pairs the two settings agree for
+#' \eqn{\beta_L} to numerical precision; \eqn{\beta_a} can differ.
+#'
 #' @param fit A `"springrank"` object.
 #' @param type `"global"` (default) or `"local"`.
 #' @param max_beta Upper cap for \eqn{\beta} (default 20, as in the Python
 #'   package).
+#' @param compat `"paper"` (default) follows De Bacco et al. (2018);
+#'   `"python"` reproduces the Python package. See the section below.
 #' @return A single number, with attributes `sigma_a` (edge-direction
-#'   accuracy) and `loglik_per_edge` (mean conditional log-likelihood per
-#'   edge) evaluated at the returned \eqn{\beta}.
+#'   accuracy, Eq. 12 as in the paper), `loglik_per_edge` (mean conditional
+#'   log-likelihood per edge) evaluated at the returned \eqn{\beta}, `type`
+#'   and `compat`.
 #' @export
-sr_beta <- function(fit, type = c("global", "local"), max_beta = 20) {
+sr_beta <- function(fit, type = c("global", "local"), max_beta = 20,
+                    compat = c("paper", "python")) {
   .sr_check_fit(fit)
   type <- match.arg(type)
+  compat <- match.arg(compat)
   p <- .sr_pairs(fit$A)
   s <- unname(fit$ranks)
   d <- s[p$i] - s[p$j]
@@ -45,6 +65,16 @@ sr_beta <- function(fit, type = c("global", "local"), max_beta = 20) {
     warning(sprintf("No edge points against the ranking: optimal beta is infinite; returning max_beta = %g.",
                     max_beta), call. = FALSE)
     beta <- max_beta
+  } else if (type == "global" && compat == "python") {
+    f <- function(beta) sum(d * (p$a_ij - abar * stats::plogis(2 * beta * d)))
+    lo <- 0.01; hi <- 20   # fixed bracket used by the Python package
+    if (f(lo) * f(hi) > 0) {
+      warning(sprintf("No root of Eq. S39 in [0.01, 20] (Python behaviour): returning max_beta = %g.",
+                      max_beta), call. = FALSE)
+      beta <- max_beta
+    } else {
+      beta <- min(stats::uniroot(f, c(lo, hi), tol = 1e-12)$root, max_beta)
+    }
   } else if (type == "global") {
     f <- function(beta) sum(d * (p$a_ij - abar * stats::plogis(2 * beta * d)))
     if (f(0) <= 0) {
@@ -58,11 +88,13 @@ sr_beta <- function(fit, type = c("global", "local"), max_beta = 20) {
       beta <- stats::uniroot(f, c(0, max_beta), tol = 1e-12)$root
     }
   } else {
-    g <- function(beta) sum(abs(p$a_ij - abar * stats::plogis(2 * beta * d)))
+    # Python visits stored edges only: reciprocated pairs get weight 2.
+    w <- if (compat == "python") 1 + (p$a_ij > 0 & p$a_ji > 0) else 1
+    g <- function(beta) sum(w * abs(p$a_ij - abar * stats::plogis(2 * beta * d)))
     grid <- seq(0, 30, length.out = 6L)
     best <- NULL
     for (k in seq_len(length(grid) - 1L)) {
-      r <- stats::optimize(g, c(grid[k], grid[k + 1L]))
+      r <- stats::optimize(g, c(grid[k], grid[k + 1L]), tol = 1e-10)
       if (is.null(best) || r$objective < best$objective) best <- r
     }
     beta <- best$minimum
@@ -73,7 +105,8 @@ sr_beta <- function(fit, type = c("global", "local"), max_beta = 20) {
     }
   }
   acc <- .sr_accuracy(p, d, abar, beta)
-  structure(beta, sigma_a = acc$sigma_a, loglik_per_edge = acc$loglik_per_edge, type = type)
+  structure(beta, sigma_a = acc$sigma_a, loglik_per_edge = acc$loglik_per_edge,
+            type = type, compat = compat)
 }
 
 .sr_accuracy <- function(p, d, abar, beta) {
@@ -100,7 +133,7 @@ sr_beta <- function(fit, type = c("global", "local"), max_beta = 20) {
 #' @export
 sr_predict <- function(fit, i, j, beta = NULL, ...) {
   .sr_check_fit(fit)
-  if (is.null(beta)) beta <- as.numeric(sr_beta(fit, ...))
+  beta <- if (is.null(beta)) as.numeric(sr_beta(fit, ...)) else as.numeric(beta)
   ii <- .sr_index(fit, i); jj <- .sr_index(fit, j)
   stats::plogis(2 * beta * (fit$ranks[ii] - fit$ranks[jj]))
 }
@@ -121,6 +154,6 @@ sr_predict <- function(fit, i, j, beta = NULL, ...) {
 sr_rescale <- function(fit, target = 0.75, beta = NULL, ...) {
   .sr_check_fit(fit)
   if (!(target > 0.5 && target < 1)) stop("`target` must be in (0.5, 1).")
-  if (is.null(beta)) beta <- as.numeric(sr_beta(fit, ...))
+  beta <- if (is.null(beta)) as.numeric(sr_beta(fit, ...)) else as.numeric(beta)
   fit$ranks * (2 * beta / stats::qlogis(target))
 }

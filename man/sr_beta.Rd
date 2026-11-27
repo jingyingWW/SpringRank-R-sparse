@@ -4,7 +4,12 @@
 \alias{sr_beta}
 \title{Inverse temperature (steepness) of a SpringRank hierarchy}
 \usage{
-sr_beta(fit, type = c("global", "local"), max_beta = 20)
+sr_beta(
+  fit,
+  type = c("global", "local"),
+  max_beta = 20,
+  compat = c("paper", "python")
+)
 }
 \arguments{
 \item{fit}{A \code{"springrank"} object.}
@@ -13,11 +18,15 @@ sr_beta(fit, type = c("global", "local"), max_beta = 20)
 
 \item{max_beta}{Upper cap for \eqn{\beta} (default 20, as in the Python
 package).}
+
+\item{compat}{\code{"paper"} (default) follows De Bacco et al. (2018);
+\code{"python"} reproduces the Python package. See the section below.}
 }
 \value{
 A single number, with attributes \code{sigma_a} (edge-direction
-accuracy) and \code{loglik_per_edge} (mean conditional log-likelihood per
-edge) evaluated at the returned \eqn{\beta}.
+accuracy, Eq. 12 as in the paper), \code{loglik_per_edge} (mean conditional
+log-likelihood per edge) evaluated at the returned \eqn{\beta}, \code{type}
+and \code{compat}.
 }
 \description{
 Estimates \eqn{\beta}, which controls how strictly edges follow the ranks:
@@ -41,3 +50,22 @@ If no edge points against the ranking, the optimum is infinite and
 \code{max_beta} is returned with a warning. If all connected nodes are tied,
 \eqn{\beta} is not identified and 0 is returned with a warning.
 }
+\section{Python compatibility}{
+
+With \code{compat = "python"} the estimate reproduces the Python package
+(LarremoreLab/SpringRank 0.0.10) exactly, including its two departures
+from the paper:
+\itemize{
+\item \strong{local:} Python sums Eq. 12 over the \emph{stored} edges only, so a pair of
+nodes with edges in both directions counts twice and a one-directional
+pair once. The paper (and \code{compat = "paper"}) counts every pair equally.
+\item \strong{global:} Python searches for the root on \verb{[0.01, 20]} and returns the
+cap (20) whenever there is no sign change in that interval, also when the
+true root is below 0.01. \code{compat = "paper"} searches \verb{[0, max_beta]} and
+returns 0 if the root is at 0.
+}
+
+For data with few reciprocated pairs the two settings agree for
+\eqn{\beta_L} to numerical precision; \eqn{\beta_a} can differ.
+}
+
