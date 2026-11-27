@@ -7,6 +7,8 @@ ok <- TRUE
 fail <- function(...) { cat("FAIL:", ..., "\n"); ok <<- FALSE }
 
 # 1. the file is what tools/build_standalone.R would produce now
+if (!file.exists("standalone/springrank_functions.R"))
+  stop("standalone/springrank_functions.R not found; run Rscript tools/build_standalone.R first.")
 cur <- readLines("standalone/springrank_functions.R", warn = FALSE)
 tmp <- tempfile(); dir.create(file.path(tmp, "standalone"), recursive = TRUE)
 file.copy(c("DESCRIPTION", "R", "tools"), tmp, recursive = TRUE)

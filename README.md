@@ -16,13 +16,19 @@ remotes::install_github("jingyingWW/SpringRank-R-sparse")
 library(springrank)
 ```
 
-**Without installing anything**, e.g. on a secure server for register data: copy the single file [`standalone/springrank_functions.R`](standalone/springrank_functions.R) and
+**Without installing anything**, e.g. on a secure server for register data: generate a single file with all functions, from the repository folder,
+
+```bash
+Rscript tools/build_standalone.R
+```
+
+then copy the resulting `standalone/springrank_functions.R` to the server and
 
 ```r
 source("springrank_functions.R")
 ```
 
-It contains exactly the package code (generated from `R/` by `tools/build_standalone.R`; `validation/check_standalone.R` verifies that it gives identical results).
+It contains exactly the package code, so it is not stored in the repository; regenerate it after changing `R/`. `validation/check_standalone.R` verifies that it gives identical results.
 
 Either way the only dependency is `Matrix`, which ships with R. `igraph` is optional (warns about disconnected networks when `alpha = 0`); `bit64` is needed only if node ids are of class `integer64`, as `data.table::fread()` produces for long ids.
 

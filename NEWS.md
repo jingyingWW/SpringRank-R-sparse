@@ -1,3 +1,10 @@
+# springrank 0.3.1
+
+* The example saves its results with `saveRDS()`.
+* `standalone/springrank_functions.R` is no longer stored in the repository;
+  generate it with `Rscript tools/build_standalone.R`.
+* Shorter, uniform comments in both example scripts.
+
 # springrank 0.3.0
 
 * `springrank_moves()` accepts a flow matrix (rows = origin, columns =
