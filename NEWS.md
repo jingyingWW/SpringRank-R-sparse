@@ -1,3 +1,10 @@
+# springrank 0.3.2
+
+* The example scripts are no longer stored in the repository; the README
+  shows the workflow directly.
+* The example scripts save every result they compute (`springrank_results.rds`
+  and `springrank_reference_results.rds`).
+
 # springrank 0.3.1
 
 * The example saves its results with `saveRDS()`.

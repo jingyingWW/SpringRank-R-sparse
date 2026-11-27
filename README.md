@@ -34,35 +34,31 @@ Either way the only dependency is `Matrix`, which ships with R. `igraph` is opti
 
 ## Getting started
 
-[`examples/springrank_example.R`](examples/springrank_example.R) is the empirical workflow on a simulated employer-to-employer flow matrix. It covers the results you would report:
-
-- **Is there a hierarchy, and how strong?** The share of moves going to a higher-ranked employer, compared with the share expected if move directions were random, with the significance test's p-value. The random baseline is well above 50%, because the ranking is fitted to the same moves.
-- **How well does the ranking predict moves?** Prediction accuracy (σ_a).
-- **Does the ranking mean anything?** Its correlation with an outside measure such as wages.
-- **Where do moves go up?** The share of upward moves by the origin employer's position.
-
-[`examples/springrank_reference.R`](examples/springrank_reference.R) covers the technical details: β and probabilities for pairs of employers, rescaled ranks, bootstrap standard errors, the choice of `alpha`, the direction convention, and Python-compatible results. Both run in a few seconds.
-
-The short version:
+A flow matrix `flows` with `flows[i, j]` = number of moves from employer `i` (row) to employer `j` (column), employer ids as row and column names:
 
 ```r
-# Worker moves between employers (one row per move, or aggregated with n)
-moves <- data.frame(origin      = c("P", "P", "M", "M", "C"),
-                    destination = c("M", "C", "C", "P", "M"),
-                    n           = c(6, 1, 5, 2, 1))
+fit <- springrank_moves(flows, alpha = 1)   # destination ranks above origin
+as.data.frame(fit)                          # rank, hires and departures per employer
 
-# Revealed preference: the destination ranks above the origin
-fit <- springrank_moves(moves$origin, moves$destination, moves$n, alpha = 0.5)
-fit
-as.data.frame(fit)        # node, rank, out_weight (moves in), in_weight (moves out)
+# Is there a hierarchy, and how strong?
+tst <- sr_test(fit, n_null = 1000, seed = 1)
+tst$up_share              # share of moves to a higher-ranked employer
+mean(tst$up_share_null)   # the same share if move directions were random
+tst$p_value
 
-sr_beta(fit)              # steepness of the hierarchy (beta_L)
-sr_violations(fit)        # share of moves going down the hierarchy
-sr_predict(fit, "P", "C") # P(a move between P and C goes from C to P, i.e. P "wins")
-sr_rescale(fit, 0.75)     # 1 unit = 75% chance of winning a move
-sr_test(fit, n_null = 1000)          # is the network significantly hierarchical?
-sr_bootstrap(fit, R = 200)           # standard errors per employer
+# How well does the ranking predict the direction of moves? (0.5 = coin flip)
+attr(sr_beta(fit), "sigma_a")
 ```
+
+Compare the share of upward moves with its random baseline, not with 50%: the baseline is well above 50% because the ranking is fitted to the same moves. With large data the p-value is almost always at its minimum; the gap between the two shares is the finding. Validate the ranking against an outside measure (e.g. correlation with mean wages), interpret only employers with enough moves (e.g. at least 10), and check robustness to `alpha`.
+
+Moves can also be given as vectors, one row per move or aggregated with counts `n`:
+
+```r
+fit <- springrank_moves(origin, destination, n, alpha = 1)
+```
+
+Further functions: `sr_beta()` (steepness), `sr_predict()` (probability for a pair of employers), `sr_rescale()` (1 unit = a chosen win probability), `sr_violations()` (moves against the ranking), `sr_bootstrap()` (standard errors per employer).
 
 For a training/placement logic (origin employers rank above the employers they send people to, as in academic hiring), use `higher = "origin"`. Reversing the convention simply flips the sign of the ranks, so which end is "top" must be justified substantively (e.g. validated against external measures).
 

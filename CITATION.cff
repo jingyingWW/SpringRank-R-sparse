@@ -4,7 +4,7 @@ message: >-
   (preferred citation below). You may additionally cite this R package.
 title: "springrank: Scalable SpringRank for Large Sparse Directed Networks (R)"
 type: software
-version: 0.3.1
+version: 0.3.2
 date-released: "2026-11-27"
 license: GPL-3.0-or-later
 repository-code: "https://github.com/jingyingWW/SpringRank-R-sparse"
