@@ -46,11 +46,16 @@ tst$up_share              # share of moves to a higher-ranked employer
 mean(tst$up_share_null)   # the same share if move directions were random
 tst$p_value
 
-# How well does the ranking predict the direction of moves? (0.5 = coin flip)
-attr(sr_beta(fit), "sigma_a")
+# How well does the ranking predict the direction of moves?
+# Average probability given to the direction each move took (0.5 = no information)
+ij  <- which(flows > 0 & row(flows) != col(flows), arr.ind = TRUE)
+p   <- sr_predict(fit, colnames(flows)[ij[, 2]], rownames(flows)[ij[, 1]])
+sum(flows[ij] * p) / sum(flows[ij])
 ```
 
-Compare the share of upward moves with its random baseline, not with 50%: the baseline is well above 50% because the ranking is fitted to the same moves. With large data the p-value is almost always at its minimum; the gap between the two shares is the finding. Validate the ranking against an outside measure (e.g. correlation with mean wages), interpret only employers with enough moves (e.g. at least 10), and check robustness to `alpha`.
+Compare the share of upward moves with its random baseline, not with 50%: the baseline can be well above 50%, because the ranking is fitted to the same moves (most so when pairs of employers have few moves each). With large data the p-value is almost always at its minimum; the gap between the two shares is the finding. Validate the ranking against an outside measure (e.g. correlation with mean wages) and check robustness to `alpha`. Ranks of employers with few moves are less reliable; they are pulled towards 0.
+
+`sr_beta()` also returns σ_a (Eq. 12 in the paper) as an attribute. It measures how well the predicted split of each pair's moves between the two directions matches the observed split. When many pairs have moves in both directions it is high even without any hierarchy, so it is not a good measure of how well directions are predicted; use the average probability above.
 
 Moves can also be given as vectors, one row per move or aggregated with counts `n`:
 
